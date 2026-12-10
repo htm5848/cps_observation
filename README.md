@@ -4,6 +4,8 @@ Sister tool to the PHYS 211 Group-Work Coding Tool (`problemtype`). Same NetID a
 manual 1-minute table turns, TA position tracking, notes, live log and autosave — but instead of the 0–5
 collaboration scale and problem types, each student is coded with what they did during the table's minute.
 
+**Live site:** https://htm5848.github.io/cps_observation/
+
 ## Run it
 - Use the live site (works on iPad, phone and laptop), or open `index.html` in a browser.
 - No backend: work autosaves to the device so an accidental reload can be resumed. Pushing to `main` updates the
