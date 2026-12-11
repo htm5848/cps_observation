@@ -13,46 +13,46 @@
    excluded). Double-check this against the live course schedule each
    semester and edit below — it's just a plain array. */
 const TA_ROSTER = [
-  { section: "D2A", days: "Tue",        time: "8:00–9:50 AM",   room: "147 Loomis", ta: "Grant Gallier" },
-  { section: "D2B", days: "Tue",        time: "8:00–9:50 AM",   room: "143 Loomis", ta: "Rebecca Chan" },
-  { section: "D2E", days: "Tue",        time: "10:00–11:50 AM", room: "147 Loomis", ta: "Aryan Tiwari" },
-  { section: "D2F", days: "Tue",        time: "10:00–11:50 AM", room: "143 Loomis", ta: "Layla Ahmed" },
-  { section: "D2J", days: "Tue",        time: "12:00–1:50 PM",  room: "143 Loomis", ta: "Logan Mueller" },
-  { section: "D2K", days: "Tue",        time: "12:00–1:50 PM",  room: "147 Loomis", ta: "Koichiro Takahashi" },
-  { section: "D2M", days: "Tue",        time: "2:00–3:50 PM",   room: "147 Loomis", ta: "Hana Suna Kimlee" },
-  { section: "D2N", days: "Tue",        time: "2:00–3:50 PM",   room: "143 Loomis", ta: "Rebecca Chan" },
-  { section: "D2R", days: "Tue",        time: "4:00–5:50 PM",   room: "137 Loomis", ta: "Shahana Lahiri" },
-  { section: "D2S", days: "Tue",        time: "4:00–5:50 PM",   room: "143 Loomis", ta: "Andrew Clarke" },
-  { section: "D3A", days: "Wed",        time: "8:00–9:50 AM",   room: "147 Loomis", ta: "Timothy Matthew Chung" },
-  { section: "D3B", days: "Wed",        time: "8:00–9:50 AM",   room: "143 Loomis", ta: "Olivia Bitcon" },
-  { section: "D3E", days: "Wed",        time: "10:00–11:50 AM", room: "147 Loomis", ta: "Logan Mueller" },
-  { section: "D3F", days: "Wed",        time: "10:00–11:50 AM", room: "143 Loomis", ta: "Christian Farina" },
-  { section: "D3J", days: "Wed",        time: "12:00–1:50 PM",  room: "147 Loomis", ta: "Liam Patrick McGoldrick" },
-  { section: "D3K", days: "Wed",        time: "12:00–1:50 PM",  room: "143 Loomis", ta: "Feyisola Nana" },
-  { section: "D3M", days: "Wed",        time: "2:00–3:50 PM",   room: "137 Loomis", ta: "Nishad Manohar" },
-  { section: "D3N", days: "Wed",        time: "2:00–3:50 PM",   room: "143 Loomis", ta: "Georgios Karikos" },
-  { section: "D3R", days: "Wed",        time: "4:00–5:50 PM",   room: "147 Loomis", ta: "Hana Suna Kimlee" },
-  { section: "D3S", days: "Wed",        time: "4:00–5:50 PM",   room: "143 Loomis", ta: "Feyisola Nana" },
-  { section: "D4A", days: "Thu",        time: "8:00–9:50 AM",   room: "147 Loomis", ta: "Timothy Matthew Chung" },
-  { section: "D4B", days: "Thu",        time: "8:00–9:50 AM",   room: "143 Loomis", ta: "Grant Gallier" },
-  { section: "D4E", days: "Thu",        time: "10:00–11:50 AM", room: "147 Loomis", ta: "Olivia Bitcon" },
-  { section: "D4F", days: "Thu",        time: "10:00–11:50 AM", room: "143 Loomis", ta: "Daniela M Girotti-Hernandez" },
-  { section: "D4J", days: "Thu",        time: "12:00–1:50 PM",  room: "137 Loomis", ta: "Logan Mueller" },
-  { section: "D4K", days: "Thu",        time: "12:00–1:50 PM",  room: "143 Loomis", ta: "Koichiro Takahashi" },
-  { section: "D4M", days: "Thu",        time: "2:00–3:50 PM",   room: "147 Loomis", ta: "Shahana Lahiri" },
-  { section: "D4N", days: "Thu",        time: "2:00–3:50 PM",   room: "143 Loomis", ta: "Olivia Bitcon" },
-  { section: "D4R", days: "Thu",        time: "4:00–5:50 PM",   room: "137 Loomis", ta: "Andrew Clarke" },
-  { section: "D4S", days: "Thu",        time: "4:00–5:50 PM",   room: "143 Loomis", ta: "Georgios Karikos" },
-  { section: "D5A", days: "Fri",        time: "8:00–9:50 AM",   room: "147 Loomis", ta: "Hao-Chien Wang" },
-  { section: "D5B", days: "Fri",        time: "8:00–9:50 AM",   room: "143 Loomis", ta: "Nishad Manohar" },
-  { section: "D5E", days: "Fri",        time: "10:00–11:50 AM", room: "137 Loomis", ta: "Timothy Matthew Chung" },
-  { section: "D5F", days: "Fri",        time: "10:00–11:50 AM", room: "143 Loomis", ta: "Aryan Tiwari" },
-  { section: "D5J", days: "Fri",        time: "12:00–1:50 PM",  room: "137 Loomis", ta: "Feyisola Nana" },
-  { section: "D5K", days: "Fri",        time: "12:00–1:50 PM",  room: "143 Loomis", ta: "Koichiro Takahashi" },
-  { section: "D5M", days: "Fri",        time: "2:00–3:50 PM",   room: "137 Loomis", ta: "Liam Patrick McGoldrick" },
-  { section: "D5N", days: "Fri",        time: "2:00–3:50 PM",   room: "143 Loomis", ta: "Nishad Manohar" },
-  { section: "D5R", days: "Fri",        time: "4:00–5:50 PM",   room: "143 Loomis", ta: "Georgios Karikos" },
-  { section: "D5S", days: "Fri",        time: "4:00–5:50 PM",   room: "147 Loomis", ta: "Andrew Clarke" },
+  { section: "D2A", days: "Tue",        time: "8:00–9:50 AM",   room: "147 Loomis" },
+  { section: "D2B", days: "Tue",        time: "8:00–9:50 AM",   room: "143 Loomis" },
+  { section: "D2E", days: "Tue",        time: "10:00–11:50 AM", room: "147 Loomis" },
+  { section: "D2F", days: "Tue",        time: "10:00–11:50 AM", room: "143 Loomis" },
+  { section: "D2J", days: "Tue",        time: "12:00–1:50 PM",  room: "143 Loomis" },
+  { section: "D2K", days: "Tue",        time: "12:00–1:50 PM",  room: "147 Loomis" },
+  { section: "D2M", days: "Tue",        time: "2:00–3:50 PM",   room: "147 Loomis" },
+  { section: "D2N", days: "Tue",        time: "2:00–3:50 PM",   room: "143 Loomis" },
+  { section: "D2R", days: "Tue",        time: "4:00–5:50 PM",   room: "137 Loomis" },
+  { section: "D2S", days: "Tue",        time: "4:00–5:50 PM",   room: "143 Loomis" },
+  { section: "D3A", days: "Wed",        time: "8:00–9:50 AM",   room: "147 Loomis" },
+  { section: "D3B", days: "Wed",        time: "8:00–9:50 AM",   room: "143 Loomis" },
+  { section: "D3E", days: "Wed",        time: "10:00–11:50 AM", room: "147 Loomis" },
+  { section: "D3F", days: "Wed",        time: "10:00–11:50 AM", room: "143 Loomis" },
+  { section: "D3J", days: "Wed",        time: "12:00–1:50 PM",  room: "147 Loomis" },
+  { section: "D3K", days: "Wed",        time: "12:00–1:50 PM",  room: "143 Loomis" },
+  { section: "D3M", days: "Wed",        time: "2:00–3:50 PM",   room: "137 Loomis" },
+  { section: "D3N", days: "Wed",        time: "2:00–3:50 PM",   room: "143 Loomis" },
+  { section: "D3R", days: "Wed",        time: "4:00–5:50 PM",   room: "147 Loomis" },
+  { section: "D3S", days: "Wed",        time: "4:00–5:50 PM",   room: "143 Loomis" },
+  { section: "D4A", days: "Thu",        time: "8:00–9:50 AM",   room: "147 Loomis" },
+  { section: "D4B", days: "Thu",        time: "8:00–9:50 AM",   room: "143 Loomis" },
+  { section: "D4E", days: "Thu",        time: "10:00–11:50 AM", room: "147 Loomis" },
+  { section: "D4F", days: "Thu",        time: "10:00–11:50 AM", room: "143 Loomis" },
+  { section: "D4J", days: "Thu",        time: "12:00–1:50 PM",  room: "137 Loomis" },
+  { section: "D4K", days: "Thu",        time: "12:00–1:50 PM",  room: "143 Loomis" },
+  { section: "D4M", days: "Thu",        time: "2:00–3:50 PM",   room: "147 Loomis" },
+  { section: "D4N", days: "Thu",        time: "2:00–3:50 PM",   room: "143 Loomis" },
+  { section: "D4R", days: "Thu",        time: "4:00–5:50 PM",   room: "137 Loomis" },
+  { section: "D4S", days: "Thu",        time: "4:00–5:50 PM",   room: "143 Loomis" },
+  { section: "D5A", days: "Fri",        time: "8:00–9:50 AM",   room: "147 Loomis" },
+  { section: "D5B", days: "Fri",        time: "8:00–9:50 AM",   room: "143 Loomis" },
+  { section: "D5E", days: "Fri",        time: "10:00–11:50 AM", room: "137 Loomis" },
+  { section: "D5F", days: "Fri",        time: "10:00–11:50 AM", room: "143 Loomis" },
+  { section: "D5J", days: "Fri",        time: "12:00–1:50 PM",  room: "137 Loomis" },
+  { section: "D5K", days: "Fri",        time: "12:00–1:50 PM",  room: "143 Loomis" },
+  { section: "D5M", days: "Fri",        time: "2:00–3:50 PM",   room: "137 Loomis" },
+  { section: "D5N", days: "Fri",        time: "2:00–3:50 PM",   room: "143 Loomis" },
+  { section: "D5R", days: "Fri",        time: "4:00–5:50 PM",   room: "143 Loomis" },
+  { section: "D5S", days: "Fri",        time: "4:00–5:50 PM",   room: "147 Loomis" },
 ];
 
 /* ── Coding scheme ─────────────────────────────────────────────────────────
@@ -176,7 +176,7 @@ function populateSectionDropdown() {
   sorted.forEach(r => {
     const opt = document.createElement("option");
     opt.value = r.section;
-    opt.textContent = `${r.section} — ${r.ta} (${r.days} ${r.time})`;
+    opt.textContent = `${r.section} (${r.days} ${r.time}, ${r.room})`;
     sel.appendChild(opt);
   });
 }
@@ -184,7 +184,7 @@ function populateSectionDropdown() {
 function onSectionChange() {
   const code = $("setup-section").value;
   const row = TA_ROSTER.find(r => r.section === code);
-  $("setup-ta-name").value = row ? row.ta : "";
+  // TA names are not stored in the tool; the observer may type one (optional).
 }
 
 function resetSetupForm() {
@@ -206,7 +206,7 @@ function stepTables(delta) {
 
 function startObservation() {
   const section = $("setup-section").value;
-  const ta = $("setup-ta-name").value;
+  const ta = $("setup-ta-name").value.trim() || `${section} TA`;
   const date = $("setup-date").value;
   const n = parseInt($("setup-table-count").value || "6", 10);
   const warn = $("setup-warning");
