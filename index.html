@@ -115,10 +115,8 @@
         </div>
       </div>
 
-      <div class="rot-bar idle" id="rot-bar" aria-live="polite"></div>
 
       <div class="room" id="room">
-        <div class="rot-banner" id="rot-banner" role="status"></div>
         <div class="map-front-label" id="front-strip" onclick="logTAFront(event)" role="button" aria-label="TA is at the front of the room"><span>FRONT OF ROOM / BOARD</span></div>
         <div class="room-grid" id="room-grid"></div>
       </div>
@@ -150,12 +148,13 @@
     <div class="auth-sub" id="done-summary">—</div>
 
     <button class="btn-primary big" onclick="downloadCSVAgain()">⬇ Download CSV</button>
-    <div class="done-ios-note hidden" id="done-ios-note">On iPad, the CSV downloads first — tap the button below to save the PDF report too.</div>
+    <div class="done-ios-note hidden" id="done-ios-note">On iPad, the CSV downloads first — tap each button below to save the PDF report and the TA position map too.</div>
     <button class="btn-secondary big" id="done-report-btn" onclick="downloadReportAgain()">⬇ Download observation report (PDF)</button>
+    <button class="btn-secondary big" id="done-png-btn" onclick="downloadPNGAgain()">⬇ Download TA position map (PNG)</button>
     <button class="btn-secondary big" onclick="newObservation()">Start another observation</button>
 
     <div class="auth-footer">
-      The CSV has every 1-minute table turn, one observation per student per turn (called out TA / asked follow-up question / was quiet), every timestamped code and note, per-table and per-student counts, and the TA's positions. The PDF report summarizes participation by table and student, and where the TA was. Save them to your Files app or email them to the research coordinator.
+      The CSV has every timestamped code (called out TA / asked follow-up question / was quiet) and note, per-table and per-student counts, and the TA's positions. The PDF report summarizes participation by table and student, and where the TA was. The PNG is a map of the TA's positions over the session. Save them to your Files app or email them to the research coordinator.
     </div>
   </div>
 </div>

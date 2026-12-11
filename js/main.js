@@ -56,7 +56,7 @@ const TA_ROSTER = [
 ];
 
 /* ── Coding scheme ─────────────────────────────────────────────────────────
-   What the observer can record for a student during a table's minute.
+   What the observer can record for a student.
    `v` is the short mark shown on the seat; `key` is used for CSS colors and
    CSV columns. Edit labels here if the wording changes. */
 const CODES = [
@@ -69,7 +69,6 @@ const codeInfo = v => CODES.find(c => c.v === v);
 const DEFAULT_SEATS = 4;
 const MIN_SEATS = 1, MAX_SEATS = 10;
 const STALE_SECONDS = 300;          // seats not coded for 5 min get a dashed outline
-const CHUNK_SEC = 60;               // 1-minute rotation: seconds spent on each table
 
 const STORAGE_KEY = "phys211research_session_v1";
 const LAST_NETID_KEY = "phys211research_last_netid";
@@ -229,16 +228,12 @@ function startObservation() {
     section, ta, date,
     tableCount: n,
     tables: Array.from({ length: n }, (_, i) => ({ id: i + 1, seats: DEFAULT_SEATS })),
-    nextTable: 1,               // table selected to observe next (manual rotation)
     labels: {},                 // sid -> optional student label (initials etc.)
     log: [],                    // chronological { kind: "code"|"note", group, sid, table, seat, code?, text?, elapsedSec, wallTime, phase }
     seq: 0,                     // group counter (a whole-table code is one group → one undo)
     phase: "",
     phaseLog: [{ elapsedSec: 0, phase: "" }],
     phaseStartIdx: 0,           // log index where the current activity round began
-    chunks: [],                 // 1-minute rotation chunks { n, ord, phase, pseg, table, seats, start, end }
-    chunkSeq: 0,
-    chunkSec: CHUNK_SEC,
     accumMs: 0,
     segmentStart: Date.now(),
     timerRunning: true,
@@ -258,7 +253,6 @@ function enterObserveScreen() {
   showScreen("screen-observe");
   renderLegend();
   renderMap();
-  renderRotBar();
   renderPanel();
   renderFooter();
   clearInterval(tickHandle);
@@ -270,8 +264,6 @@ function enterObserveScreen() {
 /* ── Timer ──────────────────────────────────────────────────────────────── */
 function tick() {
   $("obs-timer").textContent = formatTime(currentElapsedSeconds());
-  rotationTick();
-  renderRotBar();
   updateSeatStates();
   const ago = $("p-ago");
   if (ago && selection && selection.type === "student") ago.textContent = agoText(sid(selection.table, selection.seat));
@@ -281,170 +273,6 @@ function tick() {
 function roundStart() {
   if (!obsSession) return 0;
   return Math.min(obsSession.phaseStartIdx || 0, obsSession.log.length);
-}
-
-/* ── 1-minute table rotation (manual) ────────────────────────────────────
-   The observer picks a table (‹ › in the bar) and taps Start: the tool counts down one minute while they code that table's
-   students, then STOPS and waits — nothing happens until the observer
-   starts the next table. Each turn starts with the table's seats blank.
-   Every code is tagged with the minute ("chunk") it was given in, and the
-   exports count ONE code per student per chunk (the last one given that
-   minute) — standard time sampling. Codes given to a table outside its
-   minute are kept in the log but not counted. */
-function currentChunk() {
-  const list = obsSession && obsSession.chunks;
-  const c = list && list[list.length - 1];
-  return c && c.end == null ? c : null;
-}
-
-function startChunk(tableId, atSec) {
-  const t = obsSession.tables.find(x => x.id === tableId) || obsSession.tables[0];
-  obsSession.chunks.push({
-    n: ++obsSession.chunkSeq, ord: ++obsSession.seq,
-    phase: "", pseg: obsSession.phaseLog.length - 1,
-    table: t.id, seats: t.seats, start: atSec, end: null,
-  });
-}
-
-function endChunk(atSec) {
-  const c = currentChunk();
-  if (!c) return;
-  c.end = Math.max(c.start, atSec);
-  // A short turn (under 30 s) with nothing coded — stopped early or cut off
-  // by the end — isn't a sample, so it isn't kept
-  if (c.end - c.start < 30 && !obsSession.log.some(e => e.kind === "code" && e.chunk === c.n)) obsSession.chunks.pop();
-}
-
-function nextTableId(fromId, dir) {
-  const ids = obsSession.tables.map(t => t.id);
-  const i = ids.indexOf(fromId);
-  if (i < 0) return ids[0];
-  return ids[(i + dir + ids.length) % ids.length];
-}
-
-function selectedNextTable() {
-  const ids = obsSession.tables.map(t => t.id);
-  return ids.includes(obsSession.nextTable) ? obsSession.nextTable : ids[0];
-}
-
-/* Called every second: when the minute is up, stop and wait for the observer. */
-function rotationTick() {
-  const c = currentChunk();
-  if (!c) return;
-  const len = obsSession.chunkSec || CHUNK_SEC;
-  if (currentElapsedSeconds() < c.start + len) return;
-  endChunk(c.start + len);
-  obsSession.nextTable = nextTableId(c.table, 1);
-  obsSession.timeUpAt = c.table;
-  afterRotate(`Time's up at Table ${c.table} — choose the next table`);
-}
-
-/* ‹ › in the bar while waiting: choose which table to observe next. */
-function pickNextTable(dir) {
-  if (currentChunk()) return;
-  obsSession.nextTable = nextTableId(selectedNextTable(), dir);
-  obsSession.timeUpAt = null;
-  renderRotBar();
-  updateSeatStates();
-  autosave();
-}
-
-function startTurn() {
-  if (currentChunk()) return;
-  const id = selectedNextTable();
-  obsSession.timeUpAt = null;
-  startChunk(id, currentElapsedSeconds());
-  afterRotate("");
-}
-
-/* ■ Stop: end this table's minute early and wait. */
-function stopTurn() {
-  const c = currentChunk();
-  if (!c) return;
-  endChunk(currentElapsedSeconds());
-  obsSession.nextTable = nextTableId(c.table, 1);
-  obsSession.timeUpAt = null;
-  afterRotate("");
-}
-
-/* From the side panel: observe this table now (ends any running minute). */
-function jumpToTable(id) {
-  const c = currentChunk();
-  if (c && c.table === id) return;
-  const now = currentElapsedSeconds();
-  if (c) endChunk(now);
-  obsSession.nextTable = id;
-  obsSession.timeUpAt = null;
-  startChunk(id, now);
-  afterRotate(`Now observing Table ${id}`);
-}
-
-function afterRotate(message) {
-  renderRotBar();
-  updateSeatStates();
-  refreshPanelKeepDraft();
-  renderFooter();
-  if (message) showRotBanner(message);
-  autosave();
-}
-
-function refreshPanelKeepDraft() {
-  const draft = $("p-note") ? $("p-note").value : "";
-  renderPanel();
-  if ($("p-note") && draft) $("p-note").value = draft;
-}
-
-let bannerTimer = null;
-function showRotBanner(text) {
-  const b = $("rot-banner");
-  if (!b) return;
-  b.textContent = text;
-  b.classList.remove("show"); void b.offsetWidth; b.classList.add("show");
-  clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => b.classList.remove("show"), 3200);
-}
-
-/* The bar above the map. Rebuilt only when its state changes; while a
-   minute runs only the countdown updates each second, so taps are never
-   lost to a re-render. */
-function renderRotBar() {
-  const bar = $("rot-bar");
-  if (!bar || !obsSession) return;
-  const c = currentChunk();
-  const len = obsSession.chunkSec || CHUNK_SEC;
-  if (!c) {
-    const id = selectedNextTable(), up = obsSession.timeUpAt;
-    const key = `wait-${id}-${up || ""}`;
-    if (bar.dataset.key !== key) {
-      bar.dataset.key = key;
-      bar.className = "rot-bar waiting" + (up ? " time-up" : "");
-      bar.innerHTML = `
-        <div class="rot-now">
-          <span class="rot-label">${up ? `Time's up at Table ${up} · next table` : "Next table"}</span>
-          <span class="rot-pick">
-            <button type="button" class="rot-arrow" onclick="pickNextTable(-1)" aria-label="Previous table">‹</button>
-            <span class="rot-table">Table ${id}</span>
-            <button type="button" class="rot-arrow" onclick="pickNextTable(1)" aria-label="Next table">›</button>
-          </span>
-        </div>
-        <span class="rot-spacer"></span>
-        <button type="button" class="rot-btn start" onclick="startTurn()">Start 1 minute ▶</button>`;
-    }
-    return;
-  }
-  const key = `run-${c.n}`;
-  if (bar.dataset.key !== key) {
-    bar.dataset.key = key;
-    bar.innerHTML = `
-      <div class="rot-now"><span class="rot-label">Now observing</span><span class="rot-table">Table ${c.table}</span></div>
-      <div class="rot-progress" aria-hidden="true"><div id="rot-fill"></div></div>
-      <span class="rot-left" id="rot-left"></span>
-      <button type="button" class="rot-btn" onclick="stopTurn()" aria-label="Stop this table's minute now">■ Stop</button>`;
-  }
-  const left = Math.max(0, c.start + len - currentElapsedSeconds());
-  bar.className = "rot-bar" + (left <= 10 ? " ending" : "");
-  $("rot-fill").style.width = (100 * (1 - left / len)) + "%";
-  $("rot-left").textContent = formatTime(left);
 }
 
 /* ── Legend ──────────────────────────────────────────────────────────────── */
@@ -472,9 +300,6 @@ function stepTablesLive(delta) {
   } else {
     obsSession.tables = obsSession.tables.slice(0, n);
     if (selection && selection.table > n) selection = null;
-    const c = currentChunk();
-    if (c && c.table > n) endChunk(currentElapsedSeconds());
-    renderRotBar();
   }
   obsSession.tableCount = n;
   $("map-table-count").value = n;
@@ -487,8 +312,6 @@ function stepSeats(tableId, delta) {
   const t = obsSession.tables.find(x => x.id === tableId);
   if (!t) return;
   t.seats = Math.max(MIN_SEATS, Math.min(MAX_SEATS, t.seats + delta));
-  const c = currentChunk();
-  if (c && c.table === tableId) c.seats = t.seats;
   renderMap();
   renderPanel();
   autosave();
@@ -577,29 +400,11 @@ function sizeSeats() {
   grid.style.setProperty("--tw", Math.floor(tw) + "px");
 }
 
-/* What each seat shows. The table whose minute is running shows only this
-   minute's codes (blank each turn). Other tables show their latest turn. */
-function displayCutoff(tableId) {
-  let ord = 0;
-  (obsSession.chunks || []).forEach(c => { if (c.table === tableId) ord = Math.max(ord, c.ord); });
-  return ord;
-}
-
+/* What each seat shows: the latest code given to that student. */
 function lastCodeEntry(id) {
   const log = obsSession.log;
-  const t = Number(id.slice(1).split("-S")[0]);
-  const c = currentChunk();
-  if (c && c.table === t) {
-    for (let i = log.length - 1; i >= 0; i--) {
-      const e = log[i];
-      if (e.kind === "code" && e.sid === id && e.chunk === c.n) return e;
-    }
-    return null;
-  }
-  const cut = displayCutoff(t);
   for (let i = log.length - 1; i >= 0; i--) {
     const e = log[i];
-    if (e.group < cut) break;
     if (e.kind === "code" && e.sid === id) return e;
   }
   return null;
@@ -611,8 +416,7 @@ const inCurrentRound = e => segIndexOf(obsSession, e) === curRound();
 function roundEnd(s, i) { return i + 1 < s.phaseLog.length ? s.phaseLog[i + 1].elapsedSec : s.totalSeconds; }
 
 function hasNote(id) {
-  const cut = displayCutoff(Number(id.slice(1).split("-S")[0]));
-  return obsSession.log.some(e => e.kind === "note" && e.sid === id && e.group > cut);
+  return obsSession.log.some(e => e.kind === "note" && e.sid === id);
 }
 
 function agoText(id) {
@@ -642,13 +446,6 @@ function updateSeatStates() {
   });
   document.querySelectorAll("#room-grid .table-rect").forEach(el => {
     el.classList.toggle("selected", !!selection && selection.type === "table" && selection.table === +el.dataset.table);
-  });
-  const c = currentChunk();
-  const nextId = c ? null : selectedNextTable();
-  document.querySelectorAll("#room-grid .tbl-cell").forEach(el => {
-    el.classList.toggle("focus", !!c && +el.dataset.table === c.table);
-    el.classList.toggle("off-focus", !!c && +el.dataset.table !== c.table);
-    el.classList.toggle("next-up", !c && +el.dataset.table === nextId);
   });
 }
 
@@ -773,18 +570,6 @@ function historyRows(entries) {
     </div>`).join("");
 }
 
-/* Shown in the panel when the selected table isn't the one whose minute is
-   running (or no minute is running), since those codes won't count. */
-function turnNotice(tableId) {
-  const c = currentChunk();
-  if (c && c.table === tableId) return "";
-  const msg = c
-    ? `It's <b>Table ${c.table}</b>'s minute. Codes for Table ${tableId} are saved but won't count toward the 1-minute samples.`
-    : `No minute is running. Codes for Table ${tableId} are saved but only count during a table's 1-minute turn.`;
-  const btn = `Start Table ${tableId}'s minute now`;
-  return `<div class="rot-warn">${msg}<button type="button" class="rot-warn-btn" onclick="jumpToTable(${tableId})">${btn}</button></div>`;
-}
-
 function renderPanel() {
   const panel = $("side-panel");
   if (!obsSession || !selection) { panel.innerHTML = ""; return; }
@@ -807,7 +592,6 @@ function renderPanel() {
         ${last ? `Current: ${badge(last.code)}` : "Current: <strong>not coded</strong>"}
         <span class="ago" id="p-ago">${agoText(id)}</span>
       </div>
-      ${turnNotice(table)}
 
       <div>
         <div class="p-section-title">What did the student do?</div>
@@ -861,8 +645,6 @@ function renderPanel() {
         </div>
       </div>
 
-      ${turnNotice(t.id)}
-
       <div>
         <div class="p-section-title">Code all ${t.seats} students</div>
         ${codeButtons(null, "codeTable")}
@@ -898,7 +680,6 @@ function baseEntry(kind) {
     wallTime: new Date().toLocaleTimeString(),
     phase: "",                                // unused in this tool (kept so entries match the sister tools)
     pseg: obsSession.phaseLog.length - 1,     // legacy activity round (always 0 now)
-    chunk: currentChunk() ? currentChunk().n : null,   // which 1-minute rotation chunk
   };
 }
 
@@ -1012,7 +793,7 @@ function logRowDesc(e, n) {
 function renderLiveLog() {
   const body = $("ll-body");
   if (!body || !obsSession) return;
-  // Entries, activity switches and rotation chunks share one sequence counter
+  // Entries and activity switches share one sequence counter
   // (group / ord), so sorting by it gives the exact order they happened in.
   const items = [];
   const seen = new Set();
@@ -1026,18 +807,16 @@ function renderLiveLog() {
     }
     items.push({ ord, phase: p });
   });
-  (obsSession.chunks || []).forEach(c => items.push({ ord: c.ord, chunk: c }));
   items.sort((a, b) => a.ord - b.ord);
   // Blank slate per activity: hide earlier activities unless asked to show them
   const cur = curRound();
-  const roundOfItem = it => it.e ? segIndexOf(obsSession, it.e) : it.chunk ? it.chunk.pseg : obsSession.phaseLog.indexOf(it.phase);
+  const roundOfItem = it => it.e ? segIndexOf(obsSession, it.e) : obsSession.phaseLog.indexOf(it.phase);
   const earlier = items.filter(it => it.e && roundOfItem(it) < cur).length;
   const visible = showEarlierLog ? items : items.filter(it => roundOfItem(it) >= cur);
   items.length = 0; items.push(...visible);
 
   const rows = items.map(it => {
     if (it.phase) return `<div class="ll-row phase">${formatTime(it.phase.elapsedSec)} · Activity: ${escapeHTML(it.phase.phase || "none")}</div>`;
-    if (it.chunk) return `<div class="ll-row chunk">${formatTime(it.chunk.start)} · Observing Table ${it.chunk.table}${it.chunk.phase ? " · " + escapeHTML(it.chunk.phase) : ""} (1-minute turn${it.chunk.end != null ? `, ${formatTime(it.chunk.end - it.chunk.start)}` : ""})</div>`;
     const e = it.e;
     const n = e.viaTable ? obsSession.log.filter(x => x.group === e.group).length : 0;
     return `<div class="ll-row" data-group="${e.group}">
@@ -1051,7 +830,7 @@ function renderLiveLog() {
     : `Show ${earlier} entr${earlier === 1 ? "y" : "ies"} from earlier activities (all are in the export)`}</button>`);
   if (!rows.length || (rows.length === 1 && earlier)) {
     if (earlier) { body.innerHTML = rows[0]; return; }
-    body.innerHTML = `<div class="ll-empty">Nothing logged yet. In the bar above the map, pick a table and tap Start 1 minute, then code the students at the highlighted table: tap a student to code them, or tap the table to code everyone at it. When the minute is up the tool waits until you start the next table. Tap the empty space around a table (or the front strip) to mark where the TA is. Every entry appears here; tap × to undo it.</div>`;
+    body.innerHTML = `<div class="ll-empty">Nothing logged yet. Tap a student to code what they did, or tap a table to code everyone at it. Tap the empty space around a table (or the front strip) to mark where the TA is. Every entry appears here; tap × to undo it.</div>`;
     return;
   }
   const shown = rows.reverse().slice(0, LOG_ROWS);
@@ -1076,10 +855,9 @@ function toggleLog() {
 
 
 /* ── Analysis for export ─────────────────────────────────────────────────
-   Time sampling: each finished 1-minute chunk gives ONE observation per
-   student at that chunk's table — the last code given to them during that
-   minute, or "not coded". Every count below is a number of these
-   student observations. */
+   Event counting: every code tapped is one observation of that student
+   (a whole-table code gives one to each student at the table). Every
+   count below is a number of these coded observations. */
 function segIndexOf(s, e) {
   if (e.pseg != null) return e.pseg;
   let k = 0;
@@ -1113,31 +891,21 @@ function emptyBuckets() {
   return o;
 }
 
-/* One row per student per finished chunk: { chunk, sid, table, seat, phase,
-   entry, code, key, taPlace, taHere } — code/key null if not coded that
-   minute; taHere = was the TA's last marked position (when coded) in this
-   table's area (null if the TA hadn't been marked yet). */
-function chunkSamples(s) {
-  const taAt = new Map();
+/* One row per code tapped: { sid, table, seat, phase, entry, code, key,
+   taPlace, taHere } — taHere = was the TA's last marked position (when
+   coded) in this table's area (null if the TA hadn't been marked yet). */
+function codeSamples(s) {
+  const out = [];
   let ta = null;
   s.log.forEach(e => {
-    if (e.kind === "ta") ta = e;
-    else if (e.kind === "code") taAt.set(e, ta && segIndexOf(s, ta) === segIndexOf(s, e) ? ta : null);   // TA marks don't carry across activities
-  });
-  const out = [];
-  (s.chunks || []).forEach(c => {
-    if (c.end == null) return;
-    const codes = s.log.filter(e => e.kind === "code" && e.chunk === c.n && e.table === c.table);
-    for (let k = 1; k <= c.seats; k++) {
-      const mine = codes.filter(e => e.seat === k);
-      const e = mine.length ? mine[mine.length - 1] : null;
-      const t = e ? taAt.get(e) : null;
-      out.push({
-        chunk: c, sid: sid(c.table, k), table: c.table, seat: k, phase: "All",
-        entry: e, code: e ? e.code : null, key: e ? codeInfo(e.code).key : null,
-        taPlace: e ? (t ? t.place : "(not marked yet)") : "", taHere: e && t ? t.table === c.table : null,
-      });
-    }
+    if (e.kind === "ta") { ta = e; return; }
+    if (e.kind !== "code") return;
+    const t = ta && segIndexOf(s, ta) === segIndexOf(s, e) ? ta : null;   // TA marks don't carry across activities
+    out.push({
+      sid: e.sid, table: e.table, seat: e.seat, phase: "All",
+      entry: e, code: e.code, key: codeInfo(e.code).key,
+      taPlace: t ? t.place : "(not marked yet)", taHere: t ? t.table === e.table : null,
+    });
   });
   return out;
 }
@@ -1152,12 +920,10 @@ function analyze(s) {
   const ensureTable = t => (byTable[t] = byTable[t] || emptyBuckets());
   const ensure2 = (obj, a, b) => ((obj[a] = obj[a] || {}), (obj[a][b] = obj[a][b] || emptyBuckets()));
 
-  const samples = chunkSamples(s);
-  const perStudent = {};              // id -> { obs: counts, chunks: n observed }
+  const samples = codeSamples(s);
+  const perStudent = {};              // id -> { obs: counts }
   samples.forEach(x => {
-    const ps = (perStudent[x.sid] = perStudent[x.sid] || { obs: emptyBuckets(), chunks: 0 });
-    ps.chunks++;
-    if (!x.key) return;
+    const ps = (perStudent[x.sid] = perStudent[x.sid] || { obs: emptyBuckets() });
     ps.obs[x.key]++;
     ensureTable(x.table)[x.key]++;
     ensurePhase(x.phase)[x.key]++;
@@ -1169,7 +935,7 @@ function analyze(s) {
     const [t, k] = id.slice(1).split("-S").map(Number);
     const codes = s.log.filter(e => e.kind === "code" && e.sid === id);
     const table = s.tables.find(x => x.id === t);
-    const ps = perStudent[id] || { obs: emptyBuckets(), chunks: 0 };
+    const ps = perStudent[id] || { obs: emptyBuckets() };
     byStudent[id] = {
       table: t, seat: k,
       label: s.labels[id] || "",
@@ -1177,16 +943,12 @@ function analyze(s) {
       nCodes: codes.length,
       firstCodedSec: codes.length ? codes[0].elapsedSec : "",
       lastCode: codes.length ? codes[codes.length - 1].code : "",
-      chunks: ps.chunks,
       obs: ps.obs,
       notes: s.log.filter(e => e.kind === "note" && e.sid === id).map(e => `[${formatTime(e.elapsedSec)}] ${e.text}`).join(" | "),
     };
   });
   return { byStudent, byPhase, byTable, byStudentPhase, byTablePhase, samples };
 }
-
-/* Finished 1-minute turns (optionally at one table). */
-const chunksIn = (s, tableId) => (s.chunks || []).filter(c => c.end != null && (tableId == null || c.table === tableId));
 
 const pct = (part, whole) => (whole ? (100 * part / whole) : 0);
 const totalCount = counts => CODES.reduce((a, c) => a + counts[c.key], 0);
@@ -1226,8 +988,8 @@ function analyzeTA(s) {
     if (k !== prevKey) { if (k === "front") front.visits++; else visits[k] = (visits[k] || 0) + 1; }
     prevKey = k;
   });
-  chunkSamples(s).forEach(x => {
-    if (!x.key || x.taHere == null) return;
+  codeSamples(s).forEach(x => {
+    if (x.taHere == null) return;
     const w = x.taHere ? "with" : "without";
     pres[w][x.key]++;
     const pt = (presTable[x.table] = presTable[x.table] || { with: emptyBuckets(), without: emptyBuckets() });
@@ -1311,19 +1073,17 @@ function buildParticipationPDF(s) {
   const cls = codeStats(A.byPhase.All);
   if (!cls) {
     y += 8; font(8.5, "normal", "#8A3200");
-    doc.text(doc.splitTextToSize("• No codes were recorded during a table's 1-minute turn. Start a table's minute in the bar above the map while coding.", CW), M, y + 8);
+    doc.text(doc.splitTextToSize("• No student codes were recorded during this observation.", CW), M, y + 8);
     y += 14;
   }
   y += 18;
 
   /* ── Whole class ── */
   font(12.5, "bold"); doc.text("Whole class", M, y); y += 6; line(M, y, M + CW, y);
-  const done = chunksIn(s);
   const rows = [
-    ...CODES.map(c => [`${c.desc} (share of student observations)`, pc(cls, c.key)]),
-    ["Time observed (1-minute turns)", formatTime(done.reduce((a, c) => a + c.end - c.start, 0))],
-    ["1-minute turns observed", String(done.length)],
-    ["Student observations coded", String(cls ? cls.tot : 0)],
+    ...CODES.map(c => [`${c.desc} (share of codes)`, `${pc(cls, c.key)}  (${cls ? cls.b[c.key] : 0})`]),
+    ["Time observed", formatTime(s.totalSeconds)],
+    ["Student codes recorded", String(cls ? cls.tot : 0)],
   ];
   rows.forEach(([label, val]) => {
     y += 16;
@@ -1335,7 +1095,7 @@ function buildParticipationPDF(s) {
   /* ── Legend ── */
   y += 24;
   font(9, "bold", PDF_INK3);
-  doc.text("CODES  ·  bars = share of student observations (1 per student per 1-minute turn)", M, y);
+  doc.text("CODES  ·  bars = share of all student codes recorded", M, y);
   y += 10;
   let lx = M;
   CODES.forEach(c => {
@@ -1358,36 +1118,36 @@ function buildParticipationPDF(s) {
     font(8, "normal", PDF_INK3); doc.text(sub, M + CW, y + BAR_H / 2 + 3, { align: "right" });
     y += BAR_H + 9;
   };
-  tableRow("All tables", cls ? `${cls.tot} obs.` : "", cls);
+  tableRow("All tables", cls ? `${cls.tot} codes` : "", cls);
   line(M, y - 4, M + CW, y - 4); y += 4;
   s.tables.forEach(t => {
     const st = codeStats(A.byTable[t.id]);
-    const nt = chunksIn(s, t.id).length;
-    tableRow(`Table ${t.id}`, `${nt} turn${nt === 1 ? "" : "s"} · ${st ? st.tot : 0} obs.`, st);
+    const nc = st ? st.tot : 0;
+    tableRow(`Table ${t.id}`, `${nc} code${nc === 1 ? "" : "s"}`, st);
   });
 
   /* ── By student ── */
   y += 14;
   ensure(60);
   font(12.5, "bold"); doc.text("By student", M, y);
-  font(8.5, "normal", PDF_INK3); doc.text("number of 1-minute turns the student was seen doing each", M + CW, y, { align: "right" });
+  font(8.5, "normal", PDF_INK3); doc.text("number of times each was recorded for the student", M + CW, y, { align: "right" });
   y += 14;
-  const cId = M, cLab = M + 70, cTurns = M + 250, cCode = i => M + 320 + i * 70;
+  const cId = M, cLab = M + 70, cTot = M + 250, cCode = i => M + 320 + i * 70;
   const head = () => {
     font(7.5, "bold", PDF_INK3);
-    doc.text("Student", cId, y); doc.text("Label", cLab, y); doc.text("Turns observed", cTurns, y, { align: "right" });
+    doc.text("Student", cId, y); doc.text("Label", cLab, y); doc.text("Times coded", cTot, y, { align: "right" });
     CODES.forEach((c, i) => doc.text(c.short, cCode(i), y, { align: "right" }));
     y += 5; line(M, y, M + CW, y);
   };
   head();
   Object.keys(A.byStudent).forEach(id => {
     const st = A.byStudent[id];
-    if (!st.chunks && !st.nCodes) return;
+    if (!st.nCodes) return;
     y += 13;
     if (ensure(16)) { head(); y += 13; }
     font(9, "normal", PDF_INK); doc.text(id, cId, y);
     font(8.5, "normal", PDF_INK2); doc.text(st.label || "", cLab, y);
-    doc.text(String(st.chunks), cTurns, y, { align: "right" });
+    doc.text(String(st.nCodes), cTot, y, { align: "right" });
     font(9, "bold", PDF_INK);
     CODES.forEach((c, i) => doc.text(String(st.obs[c.key] || 0), cCode(i), y, { align: "right" }));
     y += 4; line(M, y, M + CW, y, "#EFECE6", 0.5);
@@ -1411,7 +1171,7 @@ function buildParticipationPDF(s) {
     doc.setDrawColor(PDF_LINE); doc.setLineWidth(0.75);
     doc.setFillColor("#FBFAF7"); doc.roundedRect(mx, ry, mapW, mapH, 4, 4, "FD");
     doc.setFillColor(TA_TRACK); doc.rect(mx + 0.5, ry + 0.5, mapW - 1, strip, "F");
-    font(6.5, "bold", PDF_INK3); doc.text("FRONT OF ROOM", mx + mapW / 2, ry + strip / 2 + 2.4, { align: "center" });
+    font(6.5, "bold", PDF_INK3); doc.text("FRONT OF ROOM", mx + 6, ry + strip / 2 + 2.4);
     const cw = gw / layout.cols, chh = gh / layout.rows;
     const cellOf = idx => ({ x: gx + layout.pos[idx].col * cw, y: gy + layout.pos[idx].row * chh });
     s.tables.forEach((t, idx) => {
@@ -1488,8 +1248,8 @@ function buildParticipationPDF(s) {
       y += 4; line(M, y, M + CW, y, "#EFECE6", 0.5);
     });
     y += 20;
-    const taNote = (flagged ? `* Fewer than ${LOW} student observations were coded with the TA at the table, so treat that number with caution. ` : "") +
-      "Percentages are shares of that table's coded student observations. \"TA here\" = the TA's last marked position, when the code was given, was in that table's area; codes given before the TA was first marked are left out. Visits = separate arrivals at a table.";
+    const taNote = (flagged ? `* Fewer than ${LOW} student codes were recorded with the TA at the table, so treat that number with caution. ` : "") +
+      "Percentages are shares of that table's student codes. \"TA here\" = the TA's last marked position, when the code was given, was in that table's area; codes given before the TA was first marked are left out. Visits = separate arrivals at a table.";
     const tl = doc.splitTextToSize(taNote, CW);
     ensure(tl.length * 10 + 4);
     font(8, "normal", PDF_INK3); doc.text(tl, M, y);
@@ -1498,7 +1258,7 @@ function buildParticipationPDF(s) {
 
   /* ── Method ── */
   y += 24;
-  const method = "Time sampling with manual 1-minute table turns: the observer starts a table's minute, records what each student at that table did, and the minute stops on its own; the observer then starts the next table. Each turn gives one observation per student at that table, using the last code given that minute; students not coded that minute are left out. Codes: C = called out TA, F = asked follow-up question, Q = was quiet. Every observation and the full coding log are in the CSV.";
+  const method = "Event counting: the observer watches the whole class with a running timer and taps a student's code each time they see the behavior. Every code tapped counts once (coding a whole table counts once for each student at it). Percentages are shares of the codes recorded. Codes: C = called out TA, F = asked follow-up question, Q = was quiet. Every code, with its time and the TA's position, is in the CSV.";
   const ml = doc.splitTextToSize(method, CW);
   ensure(14 + ml.length * 10);
   font(8, "bold", PDF_INK3); doc.text("HOW THIS IS CALCULATED", M, y); y += 11;
@@ -1515,6 +1275,116 @@ function buildParticipationPDF(s) {
   return doc;
 }
 
+/* ── TA position map (PNG) ───────────────────────────────────────────────
+   A standalone picture of where the TA was: the room laid out as on the
+   observation screen (front at the top), one dot per TA position — size =
+   how long the TA stayed, color = when (red at the start → blue at the
+   end), numbered in order — and the TA's total time under each table. */
+function buildTAPositionPNG(s) {
+  const T = analyzeTA(s);
+  const layout = roomLayout(s.tables.length, false);
+  const W = 1600, P = 60, HEAD = 150, STRIP = 84, CELL_H = 280, LEG = 190;
+  const mapW = W - 2 * P, mapH = STRIP + layout.rows * CELL_H;
+  const H = HEAD + mapH + LEG;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  const font = (px, weight = 400) => (g.font = `${weight} ${px}px Inter, Helvetica, Arial, sans-serif`);
+  const rrect = (x, y, w, h, r) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); };
+
+  g.fillStyle = "#FFFFFF"; g.fillRect(0, 0, W, H);
+
+  // Header
+  g.textBaseline = "alphabetic";
+  font(18, 700); g.fillStyle = PDF_ACCENT; g.fillText("PHYS 211 · RESEARCH OBSERVATION", P, 54);
+  font(36, 700); g.fillStyle = PDF_INK; g.fillText("Where the TA was", P, 98);
+  font(20); g.fillStyle = PDF_INK2;
+  g.fillText(`${s.section} · TA ${s.ta} · ${formatDateNice(s.date)} · Observer ${s.netid} · ${formatTime(s.totalSeconds)} observed · ${T.marks} TA position${T.marks === 1 ? "" : "s"} marked`, P, 132);
+
+  // Room
+  const mx = P, my = HEAD;
+  g.fillStyle = "#FBFAF7"; g.strokeStyle = PDF_LINE; g.lineWidth = 2;
+  rrect(mx, my, mapW, mapH, 10); g.fill(); g.stroke();
+  g.fillStyle = "#F3EFE8"; g.fillRect(mx + 1, my + 1, mapW - 2, STRIP);
+  font(15, 700); g.fillStyle = PDF_INK3; g.textAlign = "left"; g.textBaseline = "middle";
+  g.fillText(`FRONT OF ROOM / BOARD${T.front.sec ? `  ·  TA here ${formatTime(T.front.sec)}` : ""}`, mx + 16, my + 18);
+
+  const gy = my + STRIP, cw = mapW / layout.cols;
+  const cellOf = idx => ({ x: mx + layout.pos[idx].col * cw, y: gy + layout.pos[idx].row * CELL_H });
+  s.tables.forEach((t, idx) => {
+    const c = cellOf(idx);
+    g.strokeStyle = "#B9B4A9"; g.lineWidth = 2; g.strokeRect(c.x, c.y, cw, CELL_H);
+    const tw = Math.min(cw * 0.42, 300), th = CELL_H * 0.32, tx = c.x + (cw - tw) / 2, ty = c.y + (CELL_H - th) / 2;
+    // Seats: half along the top of the table, half along the bottom (as on screen)
+    const top = Math.ceil(t.seats / 2), bottom = t.seats - top, sq = 26, gap = 8;
+    g.fillStyle = "#FFFFFF"; g.strokeStyle = "#D8D4CB"; g.lineWidth = 1.5;
+    [[top, ty - sq - 8], [bottom, ty + th + 8]].forEach(([n, sy]) => {
+      const rowW = n * sq + (n - 1) * gap;
+      for (let k = 0; k < n; k++) { rrect(tx + (tw - rowW) / 2 + k * (sq + gap), sy, sq, sq, 5); g.fill(); g.stroke(); }
+    });
+    g.fillStyle = "#EEEBE4"; g.strokeStyle = "#D8D4CB"; g.lineWidth = 2;
+    rrect(tx, ty, tw, th, 8); g.fill(); g.stroke();
+    const tt = T.time[t.id];
+    font(22, 700); g.fillStyle = PDF_INK2; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(`Table ${t.id}`, tx + tw / 2, ty + th / 2 - (tt ? 13 : 0));
+    if (tt) { font(18, 600); g.fillStyle = PDF_INK; g.fillText(`TA ${formatTime(tt)}`, tx + tw / 2, ty + th / 2 + 15); }
+  });
+
+  // TA dots (largest first so short stops stay visible on top)
+  const maxDur = Math.max(1, ...T.points.map(pt => pt.dur));
+  const radius = dur => 9 + 30 * Math.sqrt(dur / maxDur);
+  const placed = T.points.map((pt, i) => {
+    let x, y;
+    if (pt.table == null) { x = mx + pt.u * mapW; y = my + 54; }
+    else {
+      const idx = s.tables.findIndex(t => t.id === pt.table);
+      if (idx < 0) return null;
+      const c = cellOf(idx); x = c.x + pt.u * cw; y = c.y + pt.v * CELL_H;
+    }
+    return { ...pt, x, y, n: i + 1, r: radius(pt.dur) };
+  }).filter(Boolean);
+  g.globalAlpha = 0.9;
+  placed.slice().sort((a, b) => b.dur - a.dur).forEach(d => {
+    g.beginPath(); g.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+    g.fillStyle = timeColor(d.start / Math.max(1, s.totalSeconds)); g.fill();
+    g.lineWidth = 2.5; g.strokeStyle = "#FFFFFF"; g.stroke();
+  });
+  g.globalAlpha = 1;
+  placed.forEach(d => {
+    font(d.r >= 16 ? 15 : 12, 700); g.fillStyle = "#FFFFFF"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(String(d.n), d.x, d.y + 1);
+  });
+  if (!placed.length) {
+    font(22, 500); g.fillStyle = "#8A3200"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("The TA's position was not marked during this observation.", mx + mapW / 2, gy + (mapH - STRIP) / 2);
+  }
+
+  // Legend
+  const ly = HEAD + mapH + 52;
+  g.textAlign = "left"; g.textBaseline = "alphabetic";
+  font(15, 700); g.fillStyle = PDF_INK3; g.fillText("DOT COLOR = WHEN", P, ly);
+  const lw = 420, lh = 16;
+  for (let k = 0; k < 200; k++) { g.fillStyle = timeColor(k / 199); g.fillRect(P + lw * k / 200, ly + 14, lw / 200 + 1, lh); }
+  font(15); g.fillStyle = PDF_INK2;
+  g.fillText("start 00:00", P, ly + lh + 38);
+  g.textAlign = "right"; g.fillText(`end ${formatTime(s.totalSeconds)}`, P + lw, ly + lh + 38);
+  g.textAlign = "left";
+  const sx = P + 520;
+  font(15, 700); g.fillStyle = PDF_INK3; g.fillText("DOT SIZE = HOW LONG THE TA STAYED  ·  NUMBER = ORDER", sx, ly);
+  g.fillStyle = "#8A877E";
+  let cx = sx;
+  [[0.02, "brief stop"], [1, `longest stop (${formatTime(maxDur)})`]].forEach(([f, lab]) => {
+    const r = 9 + 30 * Math.sqrt(f);
+    g.beginPath(); g.arc(cx + r, ly + 52, r, 0, Math.PI * 2); g.fillStyle = "#8A877E"; g.fill();
+    font(15); g.fillStyle = PDF_INK2; g.fillText(lab, cx + 2 * r + 10, ly + 57);
+    cx += 2 * r + 30 + g.measureText(lab).width;
+  });
+  font(13); g.fillStyle = PDF_INK3;
+  g.fillText(`Times under each table = total TA time in that table's area. Exported ${new Date().toLocaleString()}.`, P, H - 24);
+
+  return new Promise(resolve => cv.toBlob(b => resolve(b), "image/png"));
+}
+
 /* iPhone/iPad allow only ONE download per tap, so there the report gets its
    own button on the done screen instead of downloading automatically. */
 function isIOSDevice() {
@@ -1522,8 +1392,8 @@ function isIOSDevice() {
     (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 0);
 }
 
-function downloadBlob(text, type, filename) {
-  const blob = new Blob([text], { type });
+function downloadBlob(data, type, filename) {
+  const blob = data instanceof Blob ? data : new Blob([data], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -1539,10 +1409,12 @@ let lastCSV = null;
 let lastFilename = null;
 let lastReport = null;
 let lastReportFilename = null;
+let lastPNG = null;
+let lastPNGFilename = null;
 
 function endObservation() {
   if (!obsSession) return;
-  if (!confirm("End this observation and export the CSV? You can download it again afterward if needed.")) return;
+  if (!confirm("End this observation? You'll get the CSV, the PDF report and the TA position map (PNG), and can download them again afterward.")) return;
   finishObservation();
 }
 
@@ -1554,7 +1426,6 @@ function finishObservation() {
   }
   clearInterval(tickHandle);
   obsSession.totalSeconds = currentElapsedSeconds();
-  endChunk(obsSession.totalSeconds);
   obsSession.active = false;
   obsSession.endedAt = new Date().toISOString();
 
@@ -1564,10 +1435,20 @@ function finishObservation() {
   lastReport = null;
   try { lastReport = buildParticipationPDF(obsSession).output("blob"); } catch (err) { console.error(err); }
   lastReportFilename = lastFilename.replace(/\.csv$/i, "_report.pdf");
+  lastPNG = null;
+  lastPNGFilename = lastFilename.replace(/\.csv$/i, "_TA_positions.png");
   const ios = isIOSDevice();
   if (!ios && lastReport) setTimeout(() => downloadBlob(lastReport, "application/pdf", lastReportFilename), 400);
+  const ended = obsSession;
+  let pngReady;
+  try { pngReady = buildTAPositionPNG(ended); } catch (err) { console.error(err); pngReady = Promise.resolve(null); }
+  pngReady.then(b => {
+    lastPNG = b;
+    if (!ios && b) setTimeout(() => downloadBlob(b, "image/png", lastPNGFilename), 800);
+  }).catch(err => console.error(err));
   $("done-ios-note").classList.toggle("hidden", !ios);
   $("done-report-btn").className = ios ? "btn-primary big" : "btn-secondary big";
+  $("done-png-btn").className = ios ? "btn-primary big" : "btn-secondary big";
   clearAutosave();
 
   const codes = new Set(obsSession.log.filter(e => e.kind === "code").map(e => e.group)).size;
@@ -1592,6 +1473,11 @@ function downloadReportAgain() {
   else alert("The PDF report could not be created on this device. All the numbers are in the CSV.");
 }
 
+function downloadPNGAgain() {
+  if (lastPNG) downloadBlob(lastPNG, "image/png", lastPNGFilename);
+  else alert("The TA position map could not be created on this device. The TA positions are in the CSV.");
+}
+
 function newObservation() {
   obsSession = null;
   resetSetupForm();
@@ -1606,13 +1492,12 @@ function buildFilename(s) {
 function buildCSV(s) {
   const L = [];
   const row = arr => L.push(arr.map(csvField).join(","));
-  const countCols = CODES.map(c => `Turns: ${c.desc}`);
-  const pctHead = [...CODES.map(c => `% ${c.desc}`), "Coded Observations"];
+  const countCols = CODES.map(c => `Count: ${c.desc}`);
+  const pctHead = [...CODES.map(c => `% ${c.desc}`), "Total Codes"];
   const pctRow = b => [...pctCols(b), totalCount(b)];
   const A = analyze(s);
-  const { byStudent, byTable, samples } = A;
+  const { byStudent, byTable } = A;
   const all = A.byPhase.All || emptyBuckets();
-  const done = chunksIn(s);
 
   L.push("PHYS 211 Research Observation Export");
   row(["Exported", new Date().toLocaleString()]);
@@ -1625,9 +1510,7 @@ function buildCSV(s) {
   row(["Total Students", s.tables.reduce((a, t) => a + t.seats, 0)]);
   row(["Total Observation Time", formatTime(s.totalSeconds)]);
   row(["Total Observation Time (seconds)", s.totalSeconds]);
-  row(["Sampling", "Manual 1-minute table turns: one observation per student per turn (the last code given that minute)"]);
-  row(["Turn Length (seconds)", s.chunkSec || CHUNK_SEC]);
-  row(["Turns Observed", done.length]);
+  row(["Counting", "Every code tapped counts once (a whole-table code counts once per student)"]);
   L.push("");
 
   L.push("=== CODES ===");
@@ -1635,40 +1518,15 @@ function buildCSV(s) {
   CODES.forEach(c => row([c.v, c.desc]));
   L.push("");
 
-  L.push("=== 1-MINUTE TABLE TURNS ===");
-  row(["Turn #", "Table", "Start (s)", "Start", "End (s)", "Duration (s)", "Students at Table", "Students Coded", "Codes (seat=code)", "TA Places During Turn"]);
-  done.forEach((c, i) => {
-    const mine = samples.filter(x => x.chunk === c);
-    const taPlaces = s.log.filter(e => e.kind === "ta" && e.elapsedSec < c.end && e.elapsedSec >= c.start).map(e => e.place);
-    const before = s.log.filter(e => e.kind === "ta" && e.elapsedSec <= c.start).pop();
-    if (before) taPlaces.unshift(before.place);
-    row([i + 1, c.table, c.start, formatTime(c.start), c.end, c.end - c.start, c.seats,
-         mine.filter(x => x.key).length, mine.map(x => `S${x.seat}=${x.key ? x.code : "-"}`).join("; "),
-         Array.from(new Set(taPlaces)).join(" → ")]);
-  });
-  L.push("");
-
-  L.push("=== STUDENT OBSERVATIONS (one row per student per turn) ===");
-  row(["Turn #", "Table", "Seat", "StudentID", "StudentLabel", "Turn Start (s)", "Code", "Code Description", "Coded At (s)", "Coded As Whole Table", "TA Position When Coded", "TA At This Table"]);
-  samples.forEach(x => {
-    const e = x.entry;
-    row([done.indexOf(x.chunk) + 1, x.table, x.seat, x.sid, s.labels[x.sid] || "", x.chunk.start,
-         e ? e.code : "", e ? codeInfo(e.code).desc : "(not coded)", e ? e.elapsedSec : "", e ? (e.viaTable ? "Yes" : "No") : "",
-         x.taPlace, x.taHere == null ? "" : (x.taHere ? "Yes" : "No")]);
-  });
-  L.push("");
-
   L.push("=== CODING LOG (every code tapped) ===");
-  row(["#", "WallClockTime", "ElapsedSeconds", "Elapsed", "Turn #", "Table", "Seat", "StudentID", "StudentLabel", "Code", "Code Description", "Coded As Whole Table", "Counted (last code at this table in its turn)", "TA Position When Coded", "TA At This Table When Coded"]);
+  row(["#", "WallClockTime", "ElapsedSeconds", "Elapsed", "Table", "Seat", "StudentID", "StudentLabel", "Code", "Code Description", "Coded As Whole Table", "TA Position When Coded", "TA At This Table When Coded"]);
   {
-    const counted = new Set(samples.filter(x => x.entry).map(x => x.entry));
-    const turnNo = n => { const i = done.findIndex(c => c.n === n); return i < 0 ? "" : i + 1; };
     let ta = null, n = 0;
     s.log.forEach(e => {
       if (e.kind === "ta") { ta = e; return; }
       if (e.kind !== "code") return;
-      row([++n, e.wallTime, e.elapsedSec, formatTime(e.elapsedSec), e.chunk != null ? turnNo(e.chunk) : "", e.table, e.seat, e.sid, s.labels[e.sid] || "",
-           e.code, codeInfo(e.code).desc, e.viaTable ? "Yes" : "No", counted.has(e) ? "Yes" : "No",
+      row([++n, e.wallTime, e.elapsedSec, formatTime(e.elapsedSec), e.table, e.seat, e.sid, s.labels[e.sid] || "",
+           e.code, codeInfo(e.code).desc, e.viaTable ? "Yes" : "No",
            ta ? ta.place : "(not marked yet)", ta ? (ta.table === e.table ? "Yes" : "No") : ""]);
     });
   }
@@ -1680,26 +1538,26 @@ function buildCSV(s) {
     row([i + 1, e.wallTime, e.elapsedSec, formatTime(e.elapsedSec), e.table, e.seat || "(whole table)", e.seat ? e.sid : "", e.seat ? (s.labels[e.sid] || "") : "", e.text]));
   L.push("");
 
-  L.push("=== WHOLE CLASS (student-turns) ===");
-  row(["Turns", ...countCols, ...pctHead]);
-  row([done.length, ...CODES.map(c => all[c.key]), ...pctRow(all)]);
+  L.push("=== WHOLE CLASS ===");
+  row([...countCols, ...pctHead]);
+  row([...CODES.map(c => all[c.key]), ...pctRow(all)]);
   L.push("");
 
-  L.push("=== BY TABLE (student-turns) ===");
-  row(["Table", "Seats", "Turns", ...countCols, ...pctHead, "Table Notes"]);
+  L.push("=== BY TABLE ===");
+  row(["Table", "Seats", ...countCols, ...pctHead, "Table Notes"]);
   s.tables.forEach(t => {
     const b = byTable[t.id] || emptyBuckets();
     const notes = s.log.filter(e => e.kind === "note" && e.sid === `T${t.id}`).map(e => `[${formatTime(e.elapsedSec)}] ${e.text}`).join(" | ");
-    row([t.id, t.seats, chunksIn(s, t.id).length, ...CODES.map(c => b[c.key]), ...pctRow(b), notes]);
+    row([t.id, t.seats, ...CODES.map(c => b[c.key]), ...pctRow(b), notes]);
   });
   L.push("");
 
   L.push("=== BY STUDENT ===");
-  row(["StudentID", "Table", "Seat", "StudentLabel", "Seat Removed During Session", "Turns Observed", "Times Coded (all taps)", "First Coded (s)", "Last Code",
+  row(["StudentID", "Table", "Seat", "StudentLabel", "Seat Removed During Session", "Times Coded", "First Coded (s)", "Last Code",
        ...countCols, ...pctHead, "Notes"]);
   Object.keys(byStudent).forEach(id => {
     const st = byStudent[id];
-    row([id, st.table, st.seat, st.label, st.removed ? "Yes" : "No", st.chunks, st.nCodes, st.firstCodedSec, st.lastCode,
+    row([id, st.table, st.seat, st.label, st.removed ? "Yes" : "No", st.nCodes, st.firstCodedSec, st.lastCode,
          ...CODES.map(c => st.obs[c.key]), ...pctRow(st.obs), st.notes]);
   });
   L.push("");
@@ -1722,7 +1580,7 @@ function buildCSV(s) {
     row(["Front of room", T.front.sec, "", T.front.visits]);
     L.push("");
 
-    L.push("=== STUDENT BEHAVIOR WITH vs WITHOUT THE TA AT THE TABLE (student-turns) ===");
+    L.push("=== STUDENT BEHAVIOR WITH vs WITHOUT THE TA AT THE TABLE ===");
     row(["Table", "TA Presence", ...countCols, ...pctHead]);
     ["with", "without"].forEach(w => row(["All", w === "with" ? "TA at table" : "TA elsewhere", ...CODES.map(c => T.pres[w][c.key]), ...pctRow(T.pres[w])]));
     s.tables.forEach(t => {
@@ -1767,7 +1625,6 @@ function tryResume() {
   if (!resume) { clearAutosave(); return; }
 
   obsSession = saved;
-  if (!obsSession.chunks) { obsSession.chunks = []; obsSession.chunkSeq = 0; obsSession.chunkSec = CHUNK_SEC; }
   if (obsSession.timerRunning && obsSession.segmentStart) obsSession.accumMs += Date.now() - obsSession.segmentStart;
   obsSession.segmentStart = Date.now();
   obsSession.timerRunning = true;
